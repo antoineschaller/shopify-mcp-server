@@ -3,9 +3,13 @@ console.log('Testing @akson/mcp-shopify package...\n');
 
 // Check package.json
 try {
-  const pkg = await import('./package.json', { assert: { type: 'json' } });
-  console.log('✓ Package name:', pkg.default.name);
-  console.log('✓ Package version:', pkg.default.version);
+  // Read the file instead of importing it: the JSON import assertion syntax
+  // (`assert { type: 'json' }`) was removed in Node 22, the attribute syntax
+  // (`with`) does not exist before Node 18.20.
+  const fs = await import('fs');
+  const pkg = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+  console.log('✓ Package name:', pkg.name);
+  console.log('✓ Package version:', pkg.version);
 } catch (error) {
   console.error('✗ Failed to load package.json:', error.message);
   process.exit(1);
