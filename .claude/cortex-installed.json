@@ -1,0 +1,19 @@
+{
+  "resources": {
+    "skills": {},
+    "agents": {},
+    "commands": {},
+    "workflows": {},
+    "configs": {
+      "mergify": {
+        "version": "1.27.0",
+        "installed": "2026-12-20",
+        "checksum": "sha256:3fc894b913954f1aa8e83f6e14dd028a80b0e2798d37c396e77a42b305916335",
+        "template_checksum": "sha256:67ae8419f12cfc1d60f6cf252e285847e184915f06d937a7025d557659709e89",
+        "path": ".mergify.yml"
+      }
+    },
+    "clauses": {},
+    "patterns": {}
+  }
+}
