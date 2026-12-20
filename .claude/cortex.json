@@ -1,0 +1,7 @@
+{
+  "external": {
+    "ci": {
+      "method": "queue-ai-review"
+    }
+  }
+}

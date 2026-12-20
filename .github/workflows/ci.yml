@@ -27,3 +27,17 @@ jobs:
       
       - name: Run tests
         run: npm test
+
+  # The one required check of this repository (ci-method M5): `gate`. It folds every
+  # leg of the Node matrix, so one required name holds whatever versions the matrix runs.
+  gate:
+    if: always()
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every leg to succeed
+        env:
+          TEST: ${{ needs.test.result }}
+        run: |
+          test "$TEST" = "success" || { echo "test: $TEST"; exit 1; }
