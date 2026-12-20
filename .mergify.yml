@@ -1,0 +1,708 @@
+# Cortex-managed (config: mergify). Do not edit by hand: change the values in
+# .claude/cortex.json (clause_vars.mergify_trunk, clause_vars.mergify_check_conditions,
+# printed by mergify-values.sh) and re-run `cortex install configs:mergify`.
+#
+# Mergify merge queue for feature PRs into `main`.
+# Render policy: required.
+# The renderer derives the policy sections from the review setting
+# (external.ci.settings.review, ADR-0099) or the older external.review.mode, read by
+# external-settings.sh review-mode. Project variables cannot override those sections.
+#   required: a green review-gate for every pull request (the profile this file opens with).
+#   ci-only:  CI alone gates the queue, for trusted authors only.
+#   daily:    ci-only, plus the review-gate for a pull request that touches a risky path
+#             (external.ci.settings.risky_paths, printed as one regex by external-settings.sh
+#             risky-regex). The risky gate is the last item of queue_conditions in every rule and
+#             never sits in merge_conditions: a files negation there dequeues the pull requests
+#             stacked behind it, and a check condition there times out on the batch draft.
+#
+# Entry: a PR enters the queue when it carries the label `merge-queue` or the
+# label `urgent` (production hotfixes and security fixes only, see URGENT LANE
+# below), through Mergify Merge Protections (`auto_merge_conditions`, which must
+# be enabled on the repository in Mergify), or when someone comments
+# `@mergifyio queue`. Any other PR waits: once the trunk's ruleset is on, it
+# cannot merge around the queue (THE QUEUE IS REQUIRED, below).
+#
+# Pause: the label `hold`. A `-label = hold` condition sits in auto_merge_conditions
+# and in both condition lists, so labelling a queued PR drops it from the queue by itself
+# (docs.mergify.com/merge-queue/lifecycle). "Do not merge yet" is a draft PR.
+#
+# Scope: seven queue rules (merge-commit first, then release, urgent, migrations,
+# guard, ci-machinery, then the main rule), base `main` only. All squash except
+# `main-merge-commit`, which lands a merge commit. A PR into any other
+# branch matches no rule. Where the trunk is `dev`, a promote PR (dev -> main)
+# therefore keeps its existing path and its merge commit. Where the trunk is
+# `main`, a promote PR (head `promote/...`) goes through `main-merge-commit`
+# and keeps its merge commit; any other PR that must not be squashed takes the
+# label `merge-commit`.
+#
+# Do NOT arm GitHub native auto-merge (`gh pr merge --auto`) on a queued PR.
+# With strict up-to-date off, native auto-merge merges as soon as the PR is green
+# and approved, before the queue has tested it against the latest trunk. Mergify
+# cannot see or disarm it. Disarm with `gh pr merge --disable-auto <PR>`.
+# The cortex PR tooling (create-pr.sh, finish.sh, story-loop, review-arm-automerge.sh)
+# labels instead of arming when this file queues the PR's base (cortex-ai#932).
+#
+# TWO LISTS (1.20.0): merge_conditions are queue_conditions without the
+# review conditions (`*approval`, `*gate`), which only queue_conditions carry.
+# Mergify reads check conditions in merge_conditions on its batch draft, where
+# review-gate never runs (see the gate under shared). The cost: different lists
+# make the CI two-step, so Direct Merge and in-place checks are off and every
+# queued PR is tested on a draft (docs.mergify.com/merge-queue/direct-merge).
+# Until 1.19.1 the lists were identical, which with the gate in both stalled
+# every draft-tested batch on atlas.
+#
+# DYNAMIC BATCH SIZING (1.16.0, from cortex-ai#1810 which first wrote it as
+# 1.14.0): the main rule uses batch_size {min: 1, max: 3}
+# (docs.mergify.com/merge-queue/batches/#dynamic-batch-sizing). A quiet queue
+# stays at min; a deeper queue grows toward max. Draft-PR mode is kept: Mergify
+# checks in place (pushing to the PR branch and dismissing approvals under
+# dismiss_stale_reviews / require_last_push_approval) only when EVERY rule has
+# batch_size = 1 AND max_checks_retries = 0, max_parallel_checks is 1 and the
+# CI is single-step (docs, "In-place checks"). Here four things each rule that
+# out: the main rule's max 3 (a range is not batch_size = 1), max_checks_retries
+# 1, max_parallel_checks 3, and since 1.20.0 the two-step CI (TWO LISTS above). With them Mergify tests a draft on
+# `mergify/merge-queue/*` and squash-merges each original PR at its own head.
+# Do not lower all three: then every queued PR would be checked by pushing to
+# its own branch. The other six rules keep a fixed batch_size 1.
+#
+# max_parallel_checks 3 (1.3.0, was 1): up to 3 batches are checked at once,
+# each on top of the ones ahead of it, so one CI cycle can land 9 PRs instead
+# of 3. Measured on cortex-ai 2026-10-08: a cycle takes 33 to 79 minutes, so
+# 1 x 3 landed about 2.6 PRs an hour with 40 approved PRs waiting. One batch
+# run cost 330 to 400 runner-minutes and peaked at 12 to 24 concurrent jobs.
+# 3 with max batch 3 on purpose: a failed batch is split into
+# max(2, max_parallel_checks) parts (docs.mergify.com/merge-queue/batches), so
+# a batch of 3 goes straight to three single-PR checks and the culprit is
+# known after ONE more cycle. A larger batch needs a second split.
+# THE COST is paid on failure, and by speculation, not by batch size: when the
+# head batch fails, the batches checked on top of it are discarded and
+# rebuilt. Worst case (p - 1) + max(2, p) extra CI runs: 5 at 3, against 2 at
+# 1. max_checks_retries 1 below is what makes that affordable, since a flake
+# has to hit the same check twice. Do not raise this number while the suites
+# the queue runs are known flaky; fix those first. On cortex-ai the night of
+# 2026-10-07/08 they were: a batch failed its first run on a flaky
+# gate-scripts leg (the pr-checks selftest lost its temp dir), and a PR failed
+# twice on UNSTABLE guard-redproof results. Owner decision 2026-10-08 (Antoine):
+# 3 x 3, landed after those fixes (cortex-ai#1163, #1173, #1149), not 3 x 5.
+#
+# max_checks_retries 1 (1.2.0): a failed queue CI run is retried once before
+# Mergify bisects the batch. Without it one flaky failure goes straight to
+# bisection, which removes whichever PR ends up alone, guilty or not
+# (measured on ballee 2026-10-06: three innocent PRs ejected by a flake).
+# Costs one extra CI run per failing batch, splits included, and nothing on
+# success (docs.mergify.com/changelog/2026-03-18-automatic-ci-retries-in-merge-
+# queue; docs.mergify.com/merge-queue/batches).
+#
+# The main-migrations rule (1.2.0) comes first after the urgent rule: a PR touching
+# supabase/migrations/ matches it and is checked alone (batch_size 1), so two
+# migrations whose timestamps are valid apart but collide or sort wrong
+# together are never merged from one batch. An URGENT migration PR matches the
+# urgent rule first, also batch_size 1, so it is alone either way. Every other
+# PR falls through to the main rule. A repo without that directory never matches the rule.
+# The rule is chosen as the first whose queue_conditions match only when the
+# queue command names no queue (docs.mergify.com/commands/queue): do not
+# write `@mergifyio queue main` on a migrations PR, it would
+# batch it with others. The regex is unanchored (Python re.search), so a
+# nested apps/web/supabase/migrations/ matches too.
+#
+# Every required check below accepts success OR skipped: GitHub counts a
+# SKIPPED required check as passing, and Mergify's `check-success` does not.
+# A required check that never reports on the draft PR (a `paths:` filter, a
+# head-branch filter) is neither: it stays pending, and Mergify dequeues the PR
+# once `checks_timeout` passes (default `auto`, derived from the queue's recent
+# CI runtime; no timeout until enough history exists). Check that every
+# required check runs on the first queued PR.
+#
+# branch_protection_injection_mode: queue (Mergify's default). Mergify also
+# injects the branch protection itself (approvals, last-push approval, required
+# checks) into both condition lists. `none` would require a `merge_bot_account`
+# "able to satisfy the protections itself" (docs.mergify.com/merge-queue/
+# github-rulesets, Controlling Injection), i.e. an account that bypasses them.
+# Mergify evaluates merge_conditions on the draft batch, so a required check
+# must report on that draft. review-gate never does: never require it (see the
+# gate under shared). Measured 2026-11-25 on black-keys #841, the injected
+# condition reads "any of check-neutral, check-skipped, check-success = <name>,
+# required by GitHub branch protection": a SKIPPED run satisfies it.
+#
+# The check list is rendered from clause_vars.mergify_check_conditions: ONE
+# line of comma-separated JSON conditions, without the surrounding brackets.
+# A value that is empty or whitespace only is refused at install (cortex-core
+# >= 3.27.3), so a queue that tests nothing cannot be rendered from it (it
+# would also make the CI single-step). This checks blankness, not content.
+#
+# PRIORITY (1.3.0): a PR labelled `queue-priority` enters the queue AHEAD of
+# every PR waiting at the default priority (Mergify picks strictly in
+# priority order: docs.mergify.com/merge-queue/priority). Without it an urgent
+# fix joins at the back, and the only way to promote it was to dequeue and
+# re-queue everything (done by hand on cortex-ai, 2026-10-08).
+# WHO MAY APPLY IT: the CI lead, and only for a fix to the trunk itself or to
+# a flaky CI suite the queue runs (a red main, a drifted install, a flake that
+# fails batches). Not for a feature, not to hurry one's own PR. Nothing in
+# Mergify or GitHub enforces who sets a label: this paragraph is the rule, and
+# the label event on the PR timeline records who applied it.
+# allow_checks_interruption: false (Mergify's default, written out): a
+# priority PR does not abort the batches already being checked; it is
+# inserted just after them, so no CI already spent is thrown away.
+#
+# URGENT LANE (1.6.0): the label `urgent` is for PRODUCTION HOTFIXES AND
+# SECURITY FIXES ONLY. It does three things, and skips nothing:
+#   - entry: `urgent` queues the PR like `merge-queue` does (auto_merge_conditions);
+#   - its own queue rule `main-urgent`, first after merge-commit so an urgent PR
+#     matches it, with batch_size 1: the fix is tested and merged alone;
+#   - priority 10000, the maximum, so it is batched before everything else.
+#     Queue-rule order gives no priority since 2025-06-30
+#     (docs.mergify.com/changelog/2025-06-30-remove-deprecated-implicit-
+#     priority-between-queue-rules): priority_rules do.
+# allow_checks_interruption: false (owner decision 2026-10-08): it goes to the
+# front and waits for the batches already being checked; none is aborted.
+# Its queue and merge conditions are the default rule's, approval and every
+# required check included, plus the label: `urgent` cannot skip an approval, a
+# change-request block or a check (test-mergify.sh renders a copy without each and must catch it).
+# `queue-priority` (3000, above) stays the CI lead's tool for trunk and CI-flake
+# fixes, batched normally. Who used `urgent` is reported weekly by
+# mergify-urgent-report.sh, from the cortex routine runner.
+#
+# RELEASE PRIORITY (1.22.0, cortex-ai ADR-0104, 2026-11-18): a release pull request (`*release`: head release/versions or
+# changeset-release/...) has priority 5000, below `urgent` (10000) and above
+# `queue-priority` (high, 3000), with allow_checks_interruption: true. It goes
+# to the front and Mergify interrupts the batches being checked, so its draft is
+# the trunk tip plus the release, the only content its release check accepts
+# (ISOLATION, below). Before 1.22.0 no priority rule matched it, and on a queue
+# that never drained it waited behind every queued PR (cortex-ai: no release
+# from 2026-11-16 03:02Z to 2026-11-18). The cost is bounded by the publisher,
+# not here: cortex-ai's release-versions.yml opens or rebuilds the release PR at
+# most once per RELEASE_MIN_INTERVAL_H (default 3) while the queue is busy, so
+# at most max_parallel_checks batches are interrupted per interval.
+#
+# THE QUEUE IS REQUIRED (1.8.0, Antoine 2026-10-10). Every repo runs this
+# file and nothing merges into main around it: hotfixes go through
+# the urgent lane below, back-merges through the merge-commit rule. Native
+# auto-merge stays off (`allow_auto_merge=false`, github-repo-defaults 1.6.0).
+# What ENFORCES it is not this file: a branch ruleset on the trunk with the
+# `update` rule and the Mergify app (Integration 10562) as an `exempt` bypass
+# actor, so only Mergify can move the trunk. Measured 2026-10-10 in a throwaway
+# repo: with it, the owner's `gh pr merge` is refused ("the base branch policy
+# prohibits the merge") and `@Mergifyio queue` merges. Two things that look
+# like enforcement and are not:
+#   - requiring the `Mergify Merge Queue` check: it is `neutral` on a PR that
+#     was never queued, GitHub counts neutral as passing, and the owner merged
+#     around the queue with it required;
+#   - a Merge Protection on `queue-position >= 0` with its check required:
+#     Mergify injects its own protections into queue_conditions, so no PR can
+#     ever enter the queue (deadlock).
+# With the ruleset on, EVERY change to the trunk is a queued PR: bot pushes,
+# release commits and sync jobs that push straight to main are
+# refused. Check the repo has none before switching it on.
+#
+# APPROVAL AT THE CURRENT HEAD (1.15.0, Antoine 2026-10-22): every queue rule
+# requires `#approved-reviews-by >= 1` in queue_conditions (in merge_conditions
+# too until 1.20.0, see TWO LISTS; since 1.19.0 inside the alias `approval`).
+# Mergify counts an approval that has not been dismissed. In a repo with
+# dismiss_stale_reviews on, a push to a queued PR dismisses the approval, the
+# count falls to 0 and the PR leaves the queue until the new head is approved.
+# Why it is here: atlas has required_approving_review_count 0, so branch
+# protection asks for nothing, and a PR labelled `merge-queue` was merged at a
+# head no reviewer had cleared (atlas#362, 2026-10-22; cortex-ai harness log
+# 2026-10-22-atlas-queue-merges-without-approval). The condition replaces
+# "every author removes the label before pushing". It is the SAME text in every
+# rule, `urgent` included: the lane skips no review. Version 1.13.1 had removed
+# it (cortex-ai#1846, 2026-10-14); test-mergify.sh now fails on any rule that
+# lacks it, one control per rule.
+# What it does NOT do: with dismiss_stale_reviews OFF an old approval keeps
+# counting, so a later push stays queued. Check the repo's protection. The
+# approval comes from the author session (review-native-approve.sh) or the
+# central ai-review gate, both posted as the App `antoine-cortex-agents[bot]`,
+# or from a review desk. The App cannot approve a PR it authored (GitHub
+# refuses). Since 1.19.0 such a PR, and only such a PR (author
+# antoine-cortex-agents[bot]), stands in for the approval with the App's own
+# review-gate success at its head: see `approval` under shared.
+#
+# MOVED APPROVAL (1.20.1, Antoine 2026-10-27): a base-merge branch update
+# (`gh pr update-branch`) dismisses no review, even with dismiss_stale_reviews
+# on, and GitHub then reports the old approval at the NEW head (gary#88,
+# cortex-ai harness log 2026-10-27-ai-review-approval-moved-by-branch-update).
+# `#approved-reviews-by >= 1` alone would queue that unread head. The
+# review-gate condition in queue_conditions closes it: the check is published
+# per head, so a head no reviewer read has none, and the PR stays out until a
+# review passes at that head. The same condition covers a repo with
+# dismiss_stale_reviews off. test-mergify.sh --moved-approval checks one file.
+#
+# A trunk that requires NO status check: mergify-values.sh refuses it (exit 3)
+# and the install refuses an empty check list, so the queue would test nothing
+# and only serialise merges. Require the repo's `gate` (or its real aggregate
+# check) on the trunk first, then render.
+#
+# MERGE-COMMIT RULE (1.8.0): `main-merge-commit`, FIRST, batch_size 1,
+# merge_method merge. It takes a back-merge (head `main`, or a branch named
+# `chore/backmerge...`), a promote branch (`promote/...`), an iMac state-sync PR
+# (head ending `-etat-machine`), and any PR labelled `merge-commit` (create the
+# label in each repo; mergify-fleet.sh --apply does). Squashing any of them breaks ancestry:
+# a squashed back-merge leaves the merge-base where it was, so every later
+# promote diff is wrong (critical-rules-git-safety), and a squashed state sync
+# strands the machine's local main (2026-09-17). Every other rule carries
+# `*not_merge_commit`, so even `@Mergifyio queue main` written on a
+# back-merge matches nothing instead of squashing it. To hurry a back-merge,
+# add `urgent`: the priority rule is independent of the queue rule.
+# The negation lives under `shared:` and is referenced by alias inside
+# queue_rules: merge-queue.sh (branch-finishing) reads a literal `not:` there
+# as an unreadable queue base.
+#
+# RELEASE RULE (1.11.0): `main-release`, second, batch_size 1,
+# squash. It takes a release pull request: head `changeset-release/...`
+# (changesets' "Version Packages", cortex-packages) or head `release/versions`
+# (cortex-ai's release-assigned versions). Such a PR is checked against "this
+# is exactly the release": cortex-packages regenerates the release from the
+# trunk tip and compares trees, cortex-ai's release-mode --check-pr rejects any
+# file outside the release. Batched with another PR it fails its batch, and the
+# split may eject an innocent PR. Every later rule carries `*not_release`, so
+# naming another rule cannot batch one either.
+# The release rule itself carries `*not_merge_commit` (1.15.1), so
+# `@Mergifyio queue main-release` written on a PR labelled
+# `merge-commit` matches nothing instead of squashing it.
+# batch_size 1 is NOT enough on its own: with max_parallel_checks 3 a release
+# draft is still tested STACKED on the batches in flight ahead of it, and then
+# holds their files too (measured, see ISOLATION below). Since 1.22.0 the
+# `release` priority rule interrupts the batches in flight, so the release is
+# tested alone on the trunk tip on a busy queue too (measured 2026-11-18,
+# ISOLATION below). An idle queue still gives it without an interruption.
+#
+# GUARD RULE (1.12.0): `main-guard`, after migrations and before
+# the main rule, batch_size 1, squash. It takes a PR that changes a guard file:
+# `safety-guards.py`, `safety-guards.sh` or `test-safety-guards.py` in any
+# directory, or anything under templates/configs/ in `safety-hooks`,
+# `safety-hooks-analyser`, `safety-hooks-tests`, `destructive-ops-guard` or
+# `destructive-ops-guard-tests`. Such a PR is checked alone and merged alone.
+# Why: a guard merged into cortex-ai deploys to the whole fleet within the
+# hour (an hourly job advances the live hooks to main). One guard PR per
+# batch keeps a bad deploy traceable to one PR. It replaces a manual drain: a
+# script kept every other PR out of the queue for about 3 hours per guard PR.
+# CI-structure files (skill-script-tests.*, the guard-redproof workflows) are
+# NOT guard files: they take `main-ci-machinery`, below.
+# The same limit as the release rule: batch_size 1 means the guard PR is the
+# only PR in its batch. With max_parallel_checks 3 that batch is still tested
+# stacked on the batches in flight ahead of it, and a later batch can be
+# tested on top of it. Two guard PRs are two batches, which can be in flight
+# together and merge one after the other. Nothing here caps the queue at one
+# guard PR at a time.
+# An urgent guard PR matches the urgent rule first, a guard PR with a migration
+# the migrations rule: both batch_size 1, so it is alone either way. The regex
+# is Python re.search, like the migrations one. A repo without these files
+# never matches the rule. Do not write `@mergifyio queue main` on
+# a guard PR: naming the main rule would batch it.
+#
+# CI-MACHINERY RULE (1.13.0): `main-ci-machinery`, after the guard
+# rule and before the main rule, batch_size 1, squash. It takes a PR that
+# changes how CI judges every PR: the gate verdict and changed-paths router,
+# skill-script-tests.{yml,groups,paths,durations}, the ci-suite-* partitioner,
+# guard-redproof's planner, shards and manifest guard, the installed-mirror
+# test, the early-exit-pipes ratchet (it reads every *.mutations file),
+# safety-guard.yml, validate-registry.yml, changelog-assemble.sh and
+# .mergify.yml itself. Batched, such a PR can fail a batch of innocent PRs, and
+# the split ejects one of them; checked alone, a bad CI change fails only
+# itself. A *.mutations file is NOT on the list: it only changes how its own
+# suite is judged, and most feature PRs touch one, so listing it would
+# serialise most of the queue for no isolation gain. Guard files take the
+# guard rule first (a guard merge deploys fleet-wide within the hour). The
+# regex is anchored at the repository root; a repo without these paths never
+# matches the rule.
+#
+# ISOLATION, measured on antoineschaller/tmp-mergify-required-probe in this
+# queue mode (serial, draft batches, max_parallel_checks 3):
+#   - 2026-10-11, scopes.barrier_files: accepted as valid config and IGNORED.
+#     The barrier PR was batched with an ordinary PR and stacked on the batch
+#     ahead ("checking #16 + #15 together on main, stacked on #12, #13 and
+#     #14"). 1.10.0's `mergify_scopes` barrier is therefore removed.
+#   - 2026-10-12, a rule with a POSITIVE `files ~=` condition and batch_size 1,
+#     before the main rule: the PR got a draft of its own, never batched, but
+#     STACKED on the drafts in flight ahead ("checking #24 on main, stacked on
+#     #20, #21 and #22"), and merged from that draft.
+#   - Same run: a `-files ~=` NEGATION on the main rule DEQUEUED the ordinary
+#     PR stacked behind the isolated one ("merge conditions no longer match"):
+#     merge conditions are evaluated on the draft's content, which carries the
+#     files of every PR it is stacked on. So no rule here excludes by files;
+#     the exclusions are by head (`*not_merge_commit`, `*not_release`), and
+#     test-mergify.sh fails on any files negation.
+#   - 2026-11-18, the `release` priority rule (priority 5000,
+#     allow_checks_interruption: true; probe PRs #53 to #60): three ordinary
+#     PRs queued, their first draft #57 "checking #53 on main (423a918)" in CI;
+#     the release PR #56 entered at 07:53:11Z, #57 was closed at 07:53:17Z, and
+#     the release draft #58 opened at 07:53:22Z as "checking #56 on main
+#     (423a918)", alone on the trunk tip. The ordinary PRs were rebuilt behind
+#     it ("stacked on #56") with no requeue, and all merged after it. The
+#     closed draft's CI run was not cancelled: it ran to the end, so an
+#     interruption costs the runner minutes of the interrupted batches.
+# What these rules give: a PR checked in a batch of its own. What they do not:
+# a PR tested alone on the trunk tip. Only an idle queue, a manual freeze, or
+# a priority rule with allow_checks_interruption (the release rule) gives that.
+#
+# PROSE FAST LANE (Antoine, 2026-10-17; re-ported 2026-11-07 onto the review
+# gate of 1.17.0 to 1.20.x, cortex-ai#2032): a PR whose every changed file is
+# prose in a content location (review-tier.sh's R0: docs, WIPs, memory, areas,
+# projects, changelog fragments, a few root files) is queued with no label and
+# no session step, and checked alone. Required profile only: the ci-only
+# profile already queues trusted authors without a label. Two parts:
+#   - entry: `auto_merge_conditions` (Merge Protections, the product every
+#     queue repo runs) queues a non-draft PR matching `*prose_only` that carries
+#     the cortex App's approval. `pull_request_rules` were not used: a queue
+#     action there needs Mergify's Workflow Automation product, which no repo
+#     enables (measured 2026-10-17 on cortex-ai, cortex-os and ballee). Entered
+#     without a named rule, the PR takes the first rule whose queue_conditions
+#     match: `main-prose`, before the main rule. A label or
+#     `@mergifyio queue` on a prose PR lands there too.
+#   - `main-prose`, batch_size 1, squash: the same conditions as
+#     the main rule plus `*prose_only` and `*app_approved`, in queue_conditions
+#     ONLY. The files negation is evaluated on the PR itself there. It is left
+#     out of merge_conditions on purpose: those are evaluated on the draft,
+#     which carries the files of every PR it is stacked on, and a files
+#     negation there dequeues them (ISOLATION, above).
+# WHAT BINDS THE LANE TO WHAT WAS READ (review of #2032, open MEDIUM). The entry
+# conditions say which PRs may try; the review is the `*gate` in the rule's
+# queue_conditions, the App-qualified `review-gate` check. ai-review publishes
+# it per head AND per base (`review-gate-publish.py --start` posts a pending
+# check on every opened, synchronize, reopened, ready_for_review and edited run,
+# a base change included; the verdict is refused when the base moved since the
+# review began, and the gate covers only the default branch). So retargeting a
+# PR, or moving its base, withdraws the verdict until the tier job has read the
+# diff against the new base, and a prose PR that arrives with an unreviewed
+# `verify: cmd:` line is R1 (review-tier.sh --diff and --contracts), never R0.
+# A head-bound commit status like the first design's `ai-review/prose-ok` is
+# not used: it would bind the head only. test-mergify.sh fails when the prose
+# rule loses `*gate`, when the gate leaves its queue_conditions, or when the
+# lane reads any other signal of the review.
+# `*prose_only` is GENERATED from review-tier.sh by review-enforcement's
+# review-tier-prose-regex.py (one author); test-mergify.sh fails when the copy
+# here differs from what it prints, or when the two disagree on a sample path.
+# OPEN, measured on no queue yet: whether a queue_conditions-only files negation
+# is free of the dequeue effect measured on merge_conditions, and whether it
+# makes Mergify treat the rule as two-step CI (it already is, see 1.20.0). The
+# first fast-lane PRs on a queue repo are the measurement.
+#
+# Rollback: delete this file, or remove the repo from the Mergify app's access.
+
+shared:
+  required_checks: &required_checks [{"or":["check-success = gate","check-skipped = gate"]}]
+  merge_commit: &merge_commit
+    or:
+      - head = main
+      - "head ~= ^chore/backmerge"
+      - "head ~= ^promote/"
+      - "head ~= -etat-machine$"
+      - label = merge-commit
+  not_merge_commit: &not_merge_commit
+    not: *merge_commit
+  release: &release
+    or:
+      - "head ~= ^changeset-release/"
+      - head = release/versions
+  not_release: &not_release
+    not: *release
+  # Require the central review-gate at the current head, in addition to native
+  # approval. review-gate-publish.py binds its verdict to App 4612443 and the
+  # exact PR head. The qualified condition matches only that App publisher.
+  # https://docs.mergify.com/configuration/conditions/#qualifying-checks-by-github-app
+  # NEVER make review-gate a required check in the trunk's branch protection or
+  # rulesets. Mergify injects every required check into merge_conditions
+  # (branch_protection_injection_mode queue or merge), and evaluates those on
+  # the draft batch, where ai-review never runs: every batch then waits until
+  # checks_timeout. ballee dev merged nothing from 2026-11-23 19:50Z to
+  # 2026-11-25 that way (ADR-0117 amendment, cortex-ai harness log
+  # 2026-11-25-review-gate-in-protection-froze-mergify-batches;
+  # `mergify-fleet.sh --audit` reports it as QUEUE-ONLY-REQUIRED). The gate is
+  # enforced here, and the ruleset trunk-queue-only (only Mergify updates the
+  # trunk) keeps every merge on this path. Restrict creation of the exempt head
+  # branches below. Direct-mode repositories do not use this queue template.
+  # QUEUE CONDITIONS ONLY (1.20.0). The gate and the approval below sit in
+  # queue_conditions and never in merge_conditions. Mergify reads a check
+  # condition in merge_conditions on its batch draft, where review-gate never
+  # runs, and reads `draft`, `head` and `author` on the queued PR. Measured on
+  # atlas 2026-10-26 (cortex-ai harness log
+  # 2026-10-26-atlas-queue-checks-timeout-dequeues-green-batches): with the gate
+  # in merge_conditions, every draft-tested batch timed out on review-gate with
+  # its CI green, whatever exemption the gate carried. So the gate needs no
+  # draft exemption at all: the PR passes it on itself to enter, and Mergify
+  # drops a queued PR that stops matching queue_conditions (a push that clears
+  # the verdict or dismisses the approval).
+  # Structural back-merges and promotes keep their separate desk attestation.
+  # Only the merge-commit rule exempts those heads. The merge-commit label,
+  # iMac state-sync suffix and App authorship do not exempt a PR from the gate.
+  gate: &gate
+    or:
+      - check-success = @antoine-cortex-agents/review-gate
+  gate_merge_commit: &gate_merge_commit
+    or:
+      - check-success = @antoine-cortex-agents/review-gate
+      - head = main
+      - "head ~= ^chore/backmerge"
+      - "head ~= ^promote/"
+  # The approval every rule requires to enter (1.19.0, Antoine 2026-10-25). A
+  # native approval, OR, for a PR the review App itself opened, its own
+  # review-gate verdict at the head. GitHub refuses an App's approval of its own
+  # PR, so `#approved-reviews-by >= 1` alone kept every App-authored PR
+  # (atlas#406, chore/regen-types) out of the queue forever. The second branch
+  # needs BOTH the exact App author and the App-qualified check; any other
+  # author still needs a native approval.
+  approval: &approval
+    or:
+      - "#approved-reviews-by >= 1"
+      - and:
+          - author = antoine-cortex-agents[bot]
+          - check-success = @antoine-cortex-agents/review-gate
+  # Prose fast lane. `prose_only`: no changed file is non-prose, generated by
+  # review-enforcement's review-tier-prose-regex.py from review-tier.sh; do not
+  # edit by hand (test-mergify.sh fails on a difference). `app_approved`: the
+  # cortex App's own approval, required whatever the repo's approval count
+  # (cortex-os requires none).
+  app_approved: &app_approved "approved-reviews-by = antoine-cortex-agents[bot]"
+  prose_only: &prose_only '-files ~= (?i)^(?!(?=(?:.*\.md|.*\.txt|.*\.csv|.*\.pdf|.*\.png|.*\.jpg|.*\.jpeg|.*\.webp|.*\.svg)$)(?:docs/.*|areas/.*|projects/.*|grok/.*|memory/.*|claude\-memory/.*|assets/.*|changelog\.d/.*|birthdays\.md|inbox\.md|memory\.md|heartbeat\.md|readme\.md|changelog\.md)$)'
+merge_protections_settings:
+  auto_merge_conditions:
+    - or:
+        - label = merge-queue
+        - label = urgent
+        - and:
+            - *prose_only
+            - *app_approved
+            - -draft
+    - -label = hold
+    - base = main
+# BATCH MINIMUM AND WAIT are per repo since 1.27.0: clause_vars mergify_batch_min
+# (a whole number from 1 to 3, the main rule's batch_size.min, default 1) and
+# mergify_batch_max_wait_time (a duration such as `20 min`, default `30 seconds`,
+# Mergify's own default). Measured on ballee 2026-12-10..17: 209 merged PRs, 243
+# queue drafts, 218 of them carrying ONE PR (the draft body lists its
+# pull_requests). Why: with min 1 a PR that finds a free check starts its own
+# batch at once, and batches grow only once every check is busy
+# (docs.mergify.com/merge-queue/batches, Dynamic batch sizing). ballee runs one
+# check at a time (mergify_max_parallel_checks 1), a draft lives a median 17
+# minutes and a PR arrives about every 23: fewer than one PR waits behind a
+# running check, so the range never gets to use its max. A min of 2 with a wait
+# makes a lone PR wait up to batch_max_wait_time for a partner ("The maximum amount of time
+# to wait for additional pull requests before processing a batch that hasn't
+# reached batch_size", timer starts when the first PR enters the batch). The
+# defaults render the old behaviour. Only the main rule takes them: the seven
+# special rules stay batch_size 1 with no wait. The latency price is at most the wait
+# per PR; size the wait so wait plus one CI cycle stays under the repo's latency goal.
+# max_parallel_checks is per repo since 1.20.3: clause_vars
+# mergify_max_parallel_checks, a whole number from 1 to 9, default 3 (meta
+# defaults). A repo whose CI cycle is short lands its peak day with 1 and pays
+# fewer discarded runs when the head batch fails (ballee, 2026-10-27: a 13-minute
+# cycle, 46 merges on its busiest day). The install refuses any other value.
+merge_queue:
+  max_parallel_checks: 3
+# Who may run `@Mergifyio queue` (1.20.2). Mergify's default is write access,
+# and it refused the review App's comment under it (ballee #2920: "sender-
+# permission >= write" unmet). review-arm-automerge.sh and the lockfile and
+# schema-snapshot approvers queue through that comment, so a render without this
+# block stops every PR they queue (review of ballee#3409). Exactly one bot is
+# added; every other sender still needs write access.
+# The same bot may run `refresh` (1.25.0): merge-watch's queue repair re-runs a
+# stale evaluation with it. Under the default Mergify refused it (lifeos#716,
+# 2026-12-04), and it ignores a second `queue` while the first is "running", so
+# a PR whose evaluation went stale could not move. refresh only re-evaluates.
+commands_restrictions:
+  queue:
+    conditions:
+      - or:
+          - sender-permission >= write
+          - sender = antoine-cortex-agents[bot]
+  refresh:
+    conditions:
+      - or:
+          - sender-permission >= write
+          - sender = antoine-cortex-agents[bot]
+priority_rules:
+  - name: urgent
+    conditions:
+      - label = urgent
+    priority: 10000
+    allow_checks_interruption: false
+  - name: release
+    conditions:
+      - *release
+    priority: 5000
+    allow_checks_interruption: true
+  - name: queue-priority
+    conditions:
+      - label = queue-priority
+    priority: high
+    allow_checks_interruption: false
+queue_rules:
+  - name: main-merge-commit
+    batch_size: 1
+    max_checks_retries: 1
+    merge_method: merge
+    branch_protection_injection_mode: queue
+    queue_conditions:
+      - base = main
+      - -label = hold
+      - *approval
+      - "#changes-requested-reviews-by = 0"
+      - *merge_commit
+      - and: *required_checks
+      - *gate_merge_commit
+    merge_conditions:
+      - base = main
+      - -label = hold
+      - "#changes-requested-reviews-by = 0"
+      - *merge_commit
+      - and: *required_checks
+  - name: main-release
+    batch_size: 1
+    max_checks_retries: 1
+    merge_method: squash
+    branch_protection_injection_mode: queue
+    queue_conditions:
+      - base = main
+      - -label = hold
+      - *approval
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *release
+      - and: *required_checks
+      - *gate
+    merge_conditions:
+      - base = main
+      - -label = hold
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *release
+      - and: *required_checks
+  - name: main-urgent
+    batch_size: 1
+    max_checks_retries: 1
+    merge_method: squash
+    branch_protection_injection_mode: queue
+    queue_conditions:
+      - base = main
+      - -label = hold
+      - *approval
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *not_release
+      - label = urgent
+      - and: *required_checks
+      - *gate
+    merge_conditions:
+      - base = main
+      - -label = hold
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *not_release
+      - label = urgent
+      - and: *required_checks
+  - name: main-migrations
+    batch_size: 1
+    max_checks_retries: 1
+    merge_method: squash
+    branch_protection_injection_mode: queue
+    queue_conditions:
+      - base = main
+      - -label = hold
+      - *approval
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *not_release
+      - "files ~= (^|/)supabase/migrations/"
+      - and: *required_checks
+      - *gate
+    merge_conditions:
+      - base = main
+      - -label = hold
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *not_release
+      - "files ~= (^|/)supabase/migrations/"
+      - and: *required_checks
+  - name: main-guard
+    batch_size: 1
+    max_checks_retries: 1
+    merge_method: squash
+    branch_protection_injection_mode: queue
+    queue_conditions:
+      - base = main
+      - -label = hold
+      - *approval
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *not_release
+      - 'files ~= (^|/)(safety-guards\.(py|sh)|test-safety-guards\.py)$|templates/configs/(safety-hooks|safety-hooks-analyser|safety-hooks-tests|destructive-ops-guard|destructive-ops-guard-tests)/'
+      - and: *required_checks
+      - *gate
+    merge_conditions:
+      - base = main
+      - -label = hold
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *not_release
+      - 'files ~= (^|/)(safety-guards\.(py|sh)|test-safety-guards\.py)$|templates/configs/(safety-hooks|safety-hooks-analyser|safety-hooks-tests|destructive-ops-guard|destructive-ops-guard-tests)/'
+      - and: *required_checks
+  - name: main-ci-machinery
+    batch_size: 1
+    max_checks_retries: 1
+    merge_method: squash
+    branch_protection_injection_mode: queue
+    queue_conditions:
+      - base = main
+      - -label = hold
+      - *approval
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *not_release
+      - 'files ~= ^(scripts/(ci-changed-paths\.py|ci-gate-verdict\.sh|ci-suite-[^/]*|ci-guard-redproof\.sh|early-exit-pipes-[^/]*|changelog-assemble\.sh|hooks/test-installed-mirror\.sh|tests/(ci-changed-paths-test\.sh|ci-gate-verdict-test\.sh|ci-suite-[^/]*|ci-guard-redproof-test\.sh|early-exit-pipes[^/]*))|\.github/workflows/(skill-script-tests\.(yml|groups|paths|durations)|guard-redproof-suites\.yml|safety-guard\.yml|validate-registry\.yml)|templates/configs/ci-gate-verdict/|templates/skills/guard-redproof/scripts/(plan-shards\.sh|guard-redproof\.sh|suite-seconds\.tsv|manifest-deletion-guard\.sh)|templates/skills/verify-gate/tests/(early_exit_pipes\.py|early-exit-pipes-test\.sh)|\.mergify\.yml$)'
+      - and: *required_checks
+      - *gate
+    merge_conditions:
+      - base = main
+      - -label = hold
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *not_release
+      - 'files ~= ^(scripts/(ci-changed-paths\.py|ci-gate-verdict\.sh|ci-suite-[^/]*|ci-guard-redproof\.sh|early-exit-pipes-[^/]*|changelog-assemble\.sh|hooks/test-installed-mirror\.sh|tests/(ci-changed-paths-test\.sh|ci-gate-verdict-test\.sh|ci-suite-[^/]*|ci-guard-redproof-test\.sh|early-exit-pipes[^/]*))|\.github/workflows/(skill-script-tests\.(yml|groups|paths|durations)|guard-redproof-suites\.yml|safety-guard\.yml|validate-registry\.yml)|templates/configs/ci-gate-verdict/|templates/skills/guard-redproof/scripts/(plan-shards\.sh|guard-redproof\.sh|suite-seconds\.tsv|manifest-deletion-guard\.sh)|templates/skills/verify-gate/tests/(early_exit_pipes\.py|early-exit-pipes-test\.sh)|\.mergify\.yml$)'
+      - and: *required_checks
+  - name: main-prose
+    batch_size: 1
+    max_checks_retries: 1
+    merge_method: squash
+    branch_protection_injection_mode: queue
+    queue_conditions:
+      - base = main
+      - -label = hold
+      - *approval
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *not_release
+      - *prose_only
+      - *app_approved
+      - and: *required_checks
+      - *gate
+    merge_conditions:
+      - base = main
+      - -label = hold
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *not_release
+      - and: *required_checks
+  - name: main
+    batch_size:
+      min: 1
+      max: 3
+    batch_max_wait_time: 30 seconds
+    max_checks_retries: 1
+    merge_method: squash
+    branch_protection_injection_mode: queue
+    queue_conditions:
+      - base = main
+      - -label = hold
+      - *approval
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *not_release
+      - and: *required_checks
+      - *gate
+    merge_conditions:
+      - base = main
+      - -label = hold
+      - "#changes-requested-reviews-by = 0"
+      - *not_merge_commit
+      - *not_release
+      - and: *required_checks
