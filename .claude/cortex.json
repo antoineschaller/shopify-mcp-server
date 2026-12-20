@@ -2,6 +2,9 @@
   "external": {
     "ci": {
       "method": "queue-ai-review"
-    }
+    },
+    "required_checks": [
+      "gate"
+    ]
   }
 }
