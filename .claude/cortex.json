@@ -1,7 +1,7 @@
 {
   "external": {
     "ci": {
-      "method": "queue-ai-review"
+      "method": "dormant"
     },
     "required_checks": [
       "gate"
@@ -10,5 +10,6 @@
   "clause_vars": {
     "mergify_trunk": "main",
     "mergify_check_conditions": "{\"or\":[\"check-success = gate\",\"check-skipped = gate\"]}"
-  }
+  },
+  "lifecycle": "dormant"
 }
