@@ -499,6 +499,10 @@ merge_queue:
 # stale evaluation with it. Under the default Mergify refused it (lifeos#716,
 # 2026-12-04), and it ignores a second `queue` while the first is "running", so
 # a PR whose evaluation went stale could not move. refresh only re-evaluates.
+# The same bot may run `dequeue` (1.28.0): dequeue-pr.sh posts it before a push to
+# a queued PR, and under the default Mergify refused it (atlas#2638, 2026-12-26:
+# "sender-permission >= write" unmet), so a PR queued by comment could not leave
+# the queue. dequeue only withdraws a PR: it can never merge one.
 commands_restrictions:
   queue:
     conditions:
@@ -506,6 +510,11 @@ commands_restrictions:
           - sender-permission >= write
           - sender = antoine-cortex-agents[bot]
   refresh:
+    conditions:
+      - or:
+          - sender-permission >= write
+          - sender = antoine-cortex-agents[bot]
+  dequeue:
     conditions:
       - or:
           - sender-permission >= write
