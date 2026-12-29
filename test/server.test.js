@@ -198,11 +198,12 @@ test('every listed tool answers a made-up store without crashing', async () => {
 		orders: page([]), order: rich, customers: page([]), customer: rich, collections: page([]), collection: rich,
 		discountNodes: page([]), discountNode: rich, deliveryProfiles: page([]),
 		shop: { name: 'S', currencyCode: 'CHF', fulfillmentServices: [] },
+		menus: page([]), pages: page([]), blogs: page([]), articles: page([]), urlRedirects: page([]),
 	};
 	const { fetch } = fakeFetch(reply({ data }));
 	const { client, call } = await connect(fetch);
 	const { tools } = await client.listTools();
-	assert.equal(tools.length, 23);
+	assert.equal(tools.length, 24);
 	for (const tool of tools) {
 		assert.equal(tool.annotations.readOnlyHint, true, tool.name);
 		const args = Object.fromEntries((tool.inputSchema.required || []).map((k) => [k, '1']));
@@ -243,7 +244,7 @@ test('the server starts from a folder whose name has a space, and through the bi
 test('no query can cost more than 1000 at the largest page size', async () => {
 	const { parse, Kind } = await import('graphql');
 	const { QUERIES, TOOLS } = await import('../lib/tools.js');
-	const limits = { inventoryByVariant: 40, inventoryByLocation: 40, orders: 100, customerOrders: 100, discounts: 100, locations: 100, shippingZones: 2, reportOrders: 20, products: 200, customers: 200, collectionProducts: 200 };
+	const limits = { linkMenus: 25, inventoryByVariant: 40, inventoryByLocation: 40, orders: 100, customerOrders: 100, discounts: 100, locations: 100, shippingZones: 2, reportOrders: 20, products: 200, customers: 200, collectionProducts: 200 };
 	const fixed = { product: 100 };
 	const cost = (set, vars) =>
 		set.selections.reduce((sum, field) => {
@@ -255,7 +256,7 @@ test('no query can cost more than 1000 at the largest page size', async () => {
 			const size = first.value.kind === Kind.INT ? Number(first.value.value) : vars;
 			return sum + 2 + size * (1 + cost(nodes.selectionSet, vars));
 		}, 0);
-	assert.equal(TOOLS.length, 23);
+	assert.equal(TOOLS.length, 24);
 	for (const [name, query] of Object.entries(QUERIES)) {
 		const worst = cost(parse(query).definitions[0].selectionSet, fixed[name] || limits[name] || 250);
 		assert.ok(worst <= 1000, `${name} can cost ${worst}`);
@@ -312,4 +313,263 @@ test('a numeric id and a fulfillment service id with a suffix are both read', as
 	assert.equal(r.isError, false, r.text);
 	assert.equal(calls[0].body.variables.id, 'gid://shopify/Product/123');
 	assert.match((await call('list_fulfillment_services')).text, /\(ID: 18\)/);
+});
+
+// ---------------------------------------------------------------- dead links
+
+// A made-up store that answers by the name of the query, since several are asked at once.
+function fakeStore(answers) {
+	const calls = [];
+	const fetch = async (url, init) => {
+		const body = JSON.parse(init.body);
+		const operation = /^query (\w+)/.exec(body.query)[1];
+		calls.push({ url, operation, variables: body.variables });
+		const answer = answers[operation];
+		if (answer === undefined) return reply({ errors: [{ message: `no made-up answer for ${operation}` }] });
+		return reply(typeof answer === 'function' ? answer(body.variables) : { data: answer });
+	};
+	return { fetch, calls };
+}
+
+const item = (title, url, type = 'HTTP', items = []) => ({ title, url, type, items });
+const made = (handle, status = 'ACTIVE', publishedAt = '2026-01-01T00:00:00Z', descriptionHtml = '') => ({
+	title: handle[0].toUpperCase() + handle.slice(1),
+	handle,
+	status,
+	publishedAt,
+	descriptionHtml,
+});
+
+const deadLinkStore = () => ({
+	LinkShop: { shop: { myshopifyDomain: 'fake.myshopify.com', primaryDomain: { host: 'shop.example.com' } } },
+	LinkMenus: {
+		menus: page([
+			{
+				title: 'Main menu',
+				items: [
+					item('Shop', '#', 'HTTP', [
+						item('Old mug', '/products/old-mug', 'PRODUCT'),
+						item('Mug', '/products/mug', 'PRODUCT'),
+						item('Sale', '/collections/sale', 'COLLECTION'),
+						item('All', '/collections/all', 'CATALOG'),
+					]),
+					item('About', 'https://www.shop.example.com/pages/about/', 'PAGE'),
+					item('Gone page', null, 'PAGE'),
+					item('Instagram', 'https://instagram.com/x'),
+					item('French mug', '/fr/products/draft-mug'),
+				],
+			},
+		]),
+	},
+	LinkPages: {
+		pages: page([
+			{
+				title: 'About',
+				handle: 'about',
+				isPublished: true,
+				body:
+					'<a class="x" href="/products/archived-mug">a</a> <a href=\'https://fake.myshopify.com/pages/hidden\'>b</a> ' +
+					'<a href="www.example.org/x">c</a> <a href="mailto:a@b.example">d</a> <a href="/products/moved">e</a> ' +
+					'<a href="/products/mug?variant=1&amp;x=2">f</a> <a href="#top">g</a>',
+			},
+			{ title: 'Hidden', handle: 'hidden', isPublished: false, body: '<a href="/products/nothing">x</a>' },
+		]),
+	},
+	LinkBlogs: { blogs: page([{ handle: 'news' }]) },
+	LinkArticles: {
+		articles: page([
+			{
+				title: 'Gift guide',
+				handle: 'gift-guide',
+				isPublished: true,
+				blog: { handle: 'news' },
+				body:
+					'<a href="/collections/mugs/products/future-mug">a</a> <a href="/blogs/news/gone-post">b</a> ' +
+					'<a href="/blogs/news/tagged/gifts">c</a>',
+			},
+		]),
+	},
+	LinkCollections: {
+		collections: page([{ title: 'Mugs', handle: 'mugs', descriptionHtml: '<a href="/products/unpublished-mug">u</a>' }]),
+	},
+	LinkProducts: {
+		products: page([
+			made('mug', 'ACTIVE', '2026-01-01T00:00:00Z', '<a href="/products/mug-xl">bigger</a>'),
+			made('draft-mug', 'DRAFT', null, '<a href="/products/unseen">not shown to shoppers</a>'),
+			made('archived-mug', 'ARCHIVED'),
+			made('unpublished-mug', 'ACTIVE', null),
+			made('future-mug', 'ACTIVE', '2999-01-01T00:00:00Z'),
+		]),
+	},
+	LinkProductsByHandle: (variables) => ({
+		data: Object.fromEntries(Object.keys(variables).map((key) => [`p${key.slice(1)}`, null])),
+	}),
+	LinkRedirects: { urlRedirects: page([{ path: '/products/moved' }]) },
+});
+
+test('find_broken_links names every dead link of a made-up store and no live one', async () => {
+	const { fetch, calls } = fakeStore(deadLinkStore());
+	const { call } = await connect(fetch);
+	const r = await call('find_broken_links');
+	assert.equal(r.isError, false, r.text);
+	const [listed, rest] = r.text.split('\n\nNot checked:');
+	assert.equal(
+		listed,
+		[
+			"Dead links found: 11 (15 links to this store's own addresses checked, 1 dead one(s) already redirected and left out).",
+			'\nMenus',
+			'• Main menu › Shop › Old mug\n  /products/old-mug: no product has this address',
+			'• Main menu › Shop › Sale\n  /collections/sale: no collection has this address',
+			'• Main menu › Gone page\n  (no address): the menu entry points to nothing',
+			'• Main menu › French mug\n  /fr/products/draft-mug: the product is a draft',
+			'\nPages',
+			'• About\n  /products/archived-mug: the product is archived',
+			'• About\n  https://fake.myshopify.com/pages/hidden: the page is hidden',
+			'• About\n  www.example.org/x: the address lacks https://, so it opens a page of this store that does not exist',
+			'\nBlog posts',
+			'• Gift guide\n  /collections/mugs/products/future-mug: the product is only published from 2999-01-01',
+			'• Gift guide\n  /blogs/news/gone-post: no blog post has this address',
+			'\nCollection descriptions',
+			'• Mugs\n  /products/unpublished-mug: the product is not published on the online store',
+			'\nProduct descriptions',
+			'• Mug\n  /products/mug-xl: no product has this address',
+		].join('\n')
+	);
+	assert.match(rest, /links to other websites \(1\)/);
+	assert.ok(!rest.includes('INCOMPLETE'), rest);
+	// Nothing outside the store is contacted, and only the three products missing from the list are asked for again.
+	assert.ok(calls.every((c) => c.url === 'https://fake.myshopify.com/admin/api/2026-10/graphql.json'));
+	const asked = calls.filter((c) => c.operation === 'LinkProductsByHandle').flatMap((c) => Object.values(c.variables));
+	assert.deepEqual([...new Set(asked)].sort(), ['moved', 'mug-xl', 'old-mug']);
+});
+
+test('a part that cannot be read, or is only partly read, accuses no link', async () => {
+	const { fetch } = fakeStore({
+		...deadLinkStore(),
+		LinkMenus: {
+			menus: page([
+				{ title: 'M', items: [item('Post', '/blogs/news/some-post'), item('Page', '/pages/further-down')] },
+			]),
+		},
+		LinkArticles: () => ({ errors: [{ message: 'Access denied for articles field.' }] }),
+		LinkPages: { pages: page([], 'MORE') },
+		LinkCollections: { collections: page([]) },
+		LinkProducts: { products: page([]) },
+	});
+	const { call } = await connect(fetch);
+	const r = await call('find_broken_links');
+	assert.equal(r.isError, false, r.text);
+	assert.match(r.text, /Dead links found: 0 /);
+	assert.match(r.text, /other addresses \(2\)/);
+	assert.match(r.text, /INCOMPLETE: only the first 0 pages were read; blog posts could not be read \(.*Access denied/);
+});
+
+test('find_broken_links fails when nothing at all can be read', async () => {
+	const { call } = await connect(async () => reply('bad token', { status: 401 }));
+	const r = await call('find_broken_links');
+	assert.equal(r.isError, true);
+	assert.match(r.text, /401/);
+});
+
+// ---------------------------------------------------------------- several stores
+
+const two = {
+	SHOPIFY_STORES: 'north, south',
+	SHOPIFY_NORTH_DOMAIN: 'north-shop.myshopify.com',
+	SHOPIFY_NORTH_ACCESS_TOKEN: 'shpat_north',
+	SHOPIFY_SOUTH_DOMAIN: 'south-shop.myshopify.com',
+	SHOPIFY_SOUTH_ACCESS_TOKEN: 'shpat_south',
+};
+
+async function connectStores(fetch, env = two) {
+	const stores = readConfig(env, []).stores.map(({ name, config }) => ({
+		name,
+		client: new ShopifyClient(config, { fetch, sleep: async () => {}, log: () => {} }),
+	}));
+	const server = new ShopifyMCPServer({ stores });
+	const [a, b] = InMemoryTransport.createLinkedPair();
+	const client = new Client({ name: 'test', version: '1' });
+	await Promise.all([server.server.connect(a), client.connect(b)]);
+	const call = async (name, args = {}) => {
+		const result = await client.callTool({ name, arguments: args });
+		return { text: result.content[0].text, isError: result.isError === true };
+	};
+	return { client, call };
+}
+
+// Each made-up store has its own location, and records which token reached it.
+function twoShops({ down = [] } = {}) {
+	const seen = [];
+	const fetch = async (url, init) => {
+		const shop = new URL(url).hostname.split('-')[0];
+		seen.push([shop, init.headers['X-Shopify-Access-Token']]);
+		if (down.includes(shop)) return reply('broken', { status: 500 });
+		const location = { id: 'gid://shopify/Location/1', name: `${shop} warehouse`, isActive: true, address: {} };
+		return reply({ data: { locations: page([location]) } });
+	};
+	return { fetch, seen };
+}
+
+test('one question asks every store, labels each answer, and keeps each token at home', async () => {
+	const { fetch, seen } = twoShops();
+	const { call } = await connectStores(fetch);
+	const r = await call('get_locations', { store: 'all' });
+	assert.equal(r.isError, false, r.text);
+	const [north, south] = r.text.split('=== Store south (south-shop.myshopify.com) ===');
+	assert.match(north, /^=== Store north \(north-shop\.myshopify\.com\) ===\n[\s\S]*north warehouse/);
+	assert.ok(!north.includes('south warehouse'));
+	assert.match(south, /south warehouse/);
+	assert.deepEqual(seen.sort(), [['north', 'shpat_north'], ['south', 'shpat_south']]);
+	const one = await call('get_locations', { store: 'SOUTH' });
+	assert.match(one.text, /^=== Store south /);
+	assert.ok(!one.text.includes('north'));
+});
+
+test('no store is guessed, and an id or a cursor cannot be asked of all stores', async () => {
+	const { fetch, seen } = twoShops();
+	const { call, client } = await connectStores(fetch);
+	for (const args of [{}, { store: 'east' }]) {
+		const r = await call('get_locations', args);
+		assert.equal(r.isError, true);
+		assert.match(r.text, /Say which store: north, south/);
+	}
+	for (const [name, args] of [['get_locations', { after: 'C' }], ['get_product', { product_id: '1' }]]) {
+		const r = await call(name, { store: 'all', ...args });
+		assert.equal(r.isError, true, name);
+		assert.match(r.text, /belongs to one store/);
+	}
+	assert.equal(seen.length, 0);
+	const { tools } = await client.listTools();
+	const stores = (name) => tools.find((t) => t.name === name).inputSchema.properties.store.enum;
+	assert.deepEqual(stores('get_product'), ['north', 'south']);
+	assert.deepEqual(stores('get_sales_summary'), ['north', 'south', 'all']);
+	assert.ok(tools.every((t) => t.inputSchema.required.includes('store')));
+});
+
+test('a store that fails does not hide the others', async () => {
+	const some = await connectStores(twoShops({ down: ['north'] }).fetch);
+	const r = await some.call('get_locations', { store: 'all' });
+	assert.equal(r.isError, false);
+	assert.match(r.text, /north-shop\.myshopify\.com\) ===\nError: Shopify API error: 500/);
+	assert.match(r.text, /south warehouse/);
+	const none = await connectStores(twoShops({ down: ['north', 'south'] }).fetch);
+	assert.equal((await none.call('get_locations', { store: 'all' })).isError, true);
+});
+
+test('each store is configured apart, and a mistake names its variable without the token', () => {
+	const refused = (env, pattern) =>
+		assert.throws(
+			() => readConfig({ ...two, ...env }, []),
+			(e) => pattern.test(e.message) && !e.message.includes('shpat_')
+		);
+	refused({ SHOPIFY_SOUTH_DOMAIN: 'evil.example.com' }, /SHOPIFY_SOUTH_DOMAIN must look like/);
+	refused({ SHOPIFY_SOUTH_ACCESS_TOKEN: '' }, /SHOPIFY_SOUTH_ACCESS_TOKEN/);
+	refused({ SHOPIFY_SOUTH_DOMAIN: 'north-shop.myshopify.com' }, /Two stores/);
+	refused({ SHOPIFY_STORES: 'north,North' }, /twice/);
+	refused({ SHOPIFY_STORES: 'all' }, /not a usable store name/);
+	// The single-store variables are never lent to a named store.
+	refused(
+		{ SHOPIFY_STORES: 'north,west', SHOPIFY_DOMAIN: 'w.myshopify.com', SHOPIFY_ACCESS_TOKEN: 'shpat_x' },
+		/SHOPIFY_WEST_DOMAIN/
+	);
 });

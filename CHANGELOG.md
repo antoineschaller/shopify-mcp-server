@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Client credentials sign-in (`SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET`), needed by apps created since 2026.
 - Cursor paging on lists, waiting and retry on rate limits, request timeouts.
+- Several stores on one server (`SHOPIFY_STORES`): each tool takes a `store`, or `all` for one labelled answer per store.
+- `find_broken_links`: links in menus, pages, blog posts and descriptions that point to a missing, draft, archived or hidden page of the store.
 
 ### Fixed
 - `get_sales_summary` always failed.

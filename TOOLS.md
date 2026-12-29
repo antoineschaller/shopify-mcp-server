@@ -1,6 +1,6 @@
 # MCP Shopify: tools reference
 
-Every tool only reads. IDs are the numbers shown by the list tools; a Shopify `gid://` ID of the right kind also works. Lists answer with a cursor when there is more: pass it as `after`.
+Every tool only reads. When `SHOPIFY_STORES` names several stores, every tool also takes `store`: a name, or `all` (not with an ID or a cursor). IDs are the numbers shown by the list tools; a Shopify `gid://` ID of the right kind also works. Lists answer with a cursor when there is more: pass it as `after`.
 
 ### `list_products`
 
@@ -172,3 +172,9 @@ Get shipping zones and rates, by delivery profile.
 
 - `limit` (optional): Number of results per page (default: 2, max: 2).
 - `after` (optional): Cursor from the previous page, to read the next one.
+
+### `find_broken_links`
+
+Find dead links to this store: menus, pages, blog posts and descriptions that point to a deleted, draft, archived or hidden page. A dead address that already has a URL redirect is left out. Links set in the theme editor and links to other websites are not checked. Needs `read_products`, `read_content` and `read_online_store_navigation`.
+
+No arguments.
