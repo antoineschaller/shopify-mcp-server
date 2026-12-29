@@ -113,7 +113,7 @@ All 24 tools only read. See [TOOLS.md](TOOLS.md) for their arguments.
 - Uses the GraphQL Admin API, version 2026-10, and warns if Shopify answers with another version.
 - Lists are paged: each answer that has more results gives a cursor to pass as `after`.
 - When Shopify throttles, it waits and retries, then reports an error.
-- The dead-link check compares your store's own records; it opens no web page. It does not see links set in the theme editor, links to other websites, or whether a collection is hidden. It names each part it could not read.
+- The dead-link check compares your store's own records; it opens no web page. It does not see links set in the theme editor, links to other websites, or whether a collection is hidden. A link that uses a domain other than your primary or `myshopify.com` one counts as another website. An address with a language prefix is not judged when only its handle is unknown, as handles can be translated. It names each part it could not read.
 - The two reports read at most 1000 orders in about 45 seconds, and say `PARTIAL` when there was more.
 - What the tools return, including customer names, emails and addresses, goes to the AI model you use.
 

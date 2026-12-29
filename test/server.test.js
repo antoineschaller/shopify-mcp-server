@@ -464,6 +464,79 @@ test('a part that cannot be read, or is only partly read, accuses no link', asyn
 	assert.match(r.text, /INCOMPLETE: only the first 0 pages were read; blog posts could not be read \(.*Access denied/);
 });
 
+test('addresses a real store serves or repairs are not called dead', async () => {
+	const links = [
+		'/pages/designers/jane', // a metaobject's page
+		'/fr/products/tasse', // a translated handle
+		'/fr/collections/soldes',
+		'/collections/mugs.atom',
+		'/products/mug.oembed',
+		'/products/caf%C3%A9', // redirected, the redirect stored encoded
+		'/policies/refund-policy',
+	];
+	const html = links.map((to) => `<a href="${to}">x</a>`).join('') + '<!-- <a href="/products/commented-out">y</a> -->';
+	const store = deadLinkStore();
+	const { fetch } = fakeStore({
+		...store,
+		LinkMenus: { menus: page([{ title: 'M', items: [item('Account', null, 'CUSTOMER_ACCOUNT_PAGE')] }]) },
+		LinkPages: { pages: page([{ title: 'P', handle: 'p', isPublished: true, body: html }]) },
+		LinkArticles: { articles: page([]) },
+		LinkCollections: { collections: page([{ title: 'Mugs', handle: 'mugs', descriptionHtml: '' }]) },
+		LinkProducts: { products: page([made('mug')]) },
+		LinkRedirects: { urlRedirects: page([{ path: '/products/caf%C3%A9' }]) },
+	});
+	const { call } = await connect(fetch);
+	const r = await call('find_broken_links');
+	assert.match(
+		r.text,
+		/^Dead links found: 0 \(3 links to this store's own addresses checked, 1 dead one\(s\) already redirected/
+	);
+	assert.match(r.text, /other addresses \(4\)/);
+});
+
+test('without the redirects, or when a product cannot be looked up, nothing is stated as certain', async () => {
+	const { fetch } = fakeStore({
+		...deadLinkStore(),
+		LinkProductsByHandle: () => ({ errors: [{ message: 'Internal error' }] }),
+		LinkRedirects: () => ({ errors: [{ message: 'Access denied for urlRedirects field.' }] }),
+	});
+	const { call } = await connect(fetch);
+	const r = await call('find_broken_links');
+	assert.equal(r.isError, false, r.text);
+	assert.match(r.text, /^Links that may be dead: \d+ /);
+	assert.match(r.text, /some of these may already be redirected/);
+	assert.ok(!r.text.includes('/products/old-mug'), r.text);
+	assert.match(r.text, /the product is a draft/);
+	assert.match(r.text, /3 linked products were not looked up \(Shopify API error: Internal error\)/);
+});
+
+test('a list that fails halfway keeps what was already read', async () => {
+	const { fetch } = fakeStore({
+		...deadLinkStore(),
+		LinkRedirects: ({ after }) =>
+			after
+				? { errors: [{ message: 'boom' }] }
+				: { data: { urlRedirects: page([{ path: '/products/old-mug' }], 'NEXT') } },
+	});
+	const { call } = await connect(fetch);
+	const r = await call('find_broken_links');
+	assert.match(r.text, /1 dead one\(s\) already redirected/);
+	assert.ok(!r.text.includes('/products/old-mug'), r.text);
+	assert.match(r.text, /only the first 1 URL redirects were read/);
+});
+
+test('calls made side by side ask for one token', async () => {
+	let issued = 0;
+	const answer = ({ url }) => {
+		if (url.endsWith('/admin/oauth/access_token')) return reply({ access_token: `tok${++issued}`, expires_in: 86399 });
+		return reply({ data: { locations: page([]) } });
+	};
+	const { fetch } = fakeFetch(answer);
+	const { call } = await connect(fetch, { domain: 'fake.myshopify.com', clientId: 'id', clientSecret: 'sec' });
+	await Promise.all([call('get_locations'), call('get_locations'), call('get_locations')]);
+	assert.equal(issued, 1);
+});
+
 test('find_broken_links fails when nothing at all can be read', async () => {
 	const { call } = await connect(async () => reply('bad token', { status: 401 }));
 	const r = await call('find_broken_links');
