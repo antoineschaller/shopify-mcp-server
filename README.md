@@ -1,209 +1,129 @@
 # MCP Shopify
 
-A comprehensive Model Context Protocol (MCP) server for Shopify Admin API integration. This server provides a set of tools to interact with your Shopify store, enabling AI assistants like Claude to manage products, orders, customers, inventory, analytics, and more through natural language.
+A small, **read-only** Model Context Protocol (MCP) server for Shopify: an AI assistant can read products, inventory, orders, customers, collections, discounts and shipping settings. It cannot change anything.
 
-*Note: Documentation below includes both currently implemented and planned enhancements. Read-only tools are fully implemented; write/update operations are in development.*
+Two things it does that Shopify's own chat connector did not do on 29 December 2026:
 
-## Features
+- **Ask several stores in one question.** See [Several stores](#several-stores).
+- **Find dead links** in your menus, pages, blog posts and descriptions. Ask: "Are there dead links in my store?"
 
-- **Products Management**: List, search, create, update, and manage products and variants
-- **Orders Management**: View and update orders, fulfill orders, manage transactions
-- **Customer Management**: Search and manage customer data
-- **Inventory Management**: Track and update inventory levels
-- **Analytics**: Access store analytics and reports
-- **Collections**: Manage product collections
-- **Discounts**: Create and manage discount codes
-- **And more!**
+## You may want an official tool instead
 
-## Installation
+| Your need | Use |
+|---|---|
+| Run your own store from Claude, with changes | [Shopify connector for Claude](https://help.shopify.com/en/manual/ai-powered-tools/connecting-ai-tools/shopify-connector-for-claude) (official) |
+| Query or change a store from a coding agent | [Shopify AI Toolkit](https://shopify.dev/docs/apps/build/ai-toolkit) with [`shopify store execute`](https://shopify.dev/docs/api/shopify-cli/store/store-execute) (official) |
+| A self-hosted MCP server that also writes | [shopify-mcp](https://github.com/GeLi2001/shopify-mcp) or [cob-shopify-mcp](https://github.com/callobuzz/cob-shopify-mcp) (community) |
 
-### Global Installation (Recommended)
+This server is useful when you want tools that can only read, several stores in one chat, or the dead-link check. With a coding agent, the Shopify CLI can also reach several stores, one command per store.
+
+## Install
 
 ```bash
 npm install -g @akson/mcp-shopify
 ```
 
-### Local Installation
+This page describes version 2.0.0. Check the version npm gives you with `npm view @akson/mcp-shopify version`. Versions 1.x are different: they use a retired API version.
+
+Requires Node.js 18 or newer.
+
+## Credentials
+
+Create an app in the Shopify [Dev Dashboard](https://shopify.dev/docs/apps/build/dev-dashboard), give it the read scopes below, and install it on your store. Then set:
 
 ```bash
-npm install @akson/mcp-shopify
-```
-
-## Usage
-
-### With Environment Variables
-
-```bash
-export SHOPIFY_ACCESS_TOKEN=your-access-token
 export SHOPIFY_DOMAIN=your-store.myshopify.com
-mcp-shopify
+export SHOPIFY_CLIENT_ID=...
+export SHOPIFY_CLIENT_SECRET=...
 ```
 
-### With Command Line Arguments
+The server exchanges these for a 24-hour token and renews it ([client credentials grant](https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant)). This works when the app and the store belong to the same organization.
+
+If you have an app created in the store admin before 2026, you can set `SHOPIFY_ACCESS_TOKEN` instead of the client ID and secret.
+
+`--accessToken=` and `--domain=` also work, but a token on the command line can be read by other programs on your computer.
+
+**Scopes:** `read_products`, `read_inventory`, `read_locations`, `read_orders`, `read_customers`, `read_discounts`, `read_shipping`, for fulfillment services `read_fulfillments`, and for the dead-link check `read_content` (pages and blog posts) and `read_online_store_navigation` (menus and URL redirects). Grant only what you use, with these exceptions: order lists also read the customer's name (`read_customers`), and the two reports also read product IDs (`read_products`). Shopify shows orders of the last 60 days unless the app also has `read_all_orders`. Customer fields need [protected customer data access](https://shopify.dev/docs/apps/launch/protected-customer-data).
+
+### Several stores
+
+Name your stores, then give each one its own variables:
 
 ```bash
-mcp-shopify --accessToken=your-access-token --domain=your-store.myshopify.com
+export SHOPIFY_STORES=north,south
+export SHOPIFY_NORTH_DOMAIN=north-shop.myshopify.com
+export SHOPIFY_NORTH_CLIENT_ID=...
+export SHOPIFY_NORTH_CLIENT_SECRET=...
+export SHOPIFY_SOUTH_DOMAIN=south-shop.myshopify.com
+export SHOPIFY_SOUTH_CLIENT_ID=...
+export SHOPIFY_SOUTH_CLIENT_SECRET=...
 ```
 
-### With Claude Desktop
+`_ACCESS_TOKEN` works in place of the ID and secret. Every tool then takes a `store`: one of the names, or `all` to ask every store and label each answer. A store's credentials are only ever sent to that store. Amounts are reported per store and never added across currencies.
 
-1. Install the package globally:
-   ```bash
-   npm install -g @akson/mcp-shopify
-   ```
+### Claude Desktop
 
-2. Find your Claude Desktop configuration file:
-   - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
-   - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
-   - Linux: `~/.config/Claude/claude_desktop_config.json`
+```json
+{
+  "mcpServers": {
+    "shopify": {
+      "command": "npx",
+      "args": ["-y", "@akson/mcp-shopify"],
+      "env": {
+        "SHOPIFY_DOMAIN": "your-store.myshopify.com",
+        "SHOPIFY_CLIENT_ID": "...",
+        "SHOPIFY_CLIENT_SECRET": "..."
+      }
+    }
+  }
+}
+```
 
-3. Add the Shopify MCP server to your configuration:
-   ```json
-   {
-     "mcpServers": {
-       "shopify": {
-         "command": "npx",
-         "args": ["@akson/mcp-shopify"],
-         "env": {
-           "SHOPIFY_ACCESS_TOKEN": "your-access-token",
-           "SHOPIFY_DOMAIN": "your-store.myshopify.com"
-         }
-       }
-     }
-   }
-   ```
+## Tools
 
-4. Restart Claude Desktop to load the new server
+All 24 tools only read. See [TOOLS.md](TOOLS.md) for their arguments.
 
-## Available Tools
+- `list_products`
+- `get_product`
+- `search_products`
+- `get_product_variants`
+- `get_inventory_levels`
+- `get_locations`
+- `list_orders`
+- `get_order`
+- `get_order_transactions`
+- `list_customers`
+- `get_customer`
+- `search_customers`
+- `get_customer_orders`
+- `get_shop_info`
+- `get_sales_summary`
+- `get_best_sellers`
+- `list_collections`
+- `get_collection_products`
+- `list_discounts`
+- `get_discount`
+- `get_product_metafields`
+- `list_fulfillment_services`
+- `get_shipping_zones`
+- `find_broken_links`
 
-### Product Management
-- `list_products` - List all products with filters
-- `get_product` - Get detailed product information
-- `search_products` - Search products by title
-- `create_product` - Create a new product
-- `update_product` - Update product details
-- `delete_product` - Delete a product
-- `update_inventory` - Update inventory levels
+## How it behaves
 
-### Order Management
-- `list_orders` - List orders with filters
-- `get_order` - Get detailed order information
-- `update_order` - Update order details
-- `fulfill_order` - Fulfill an order
-- `cancel_order` - Cancel an order
-- `create_order_note` - Add note to order
+- Uses the GraphQL Admin API, version 2026-10, and warns if Shopify answers with another version.
+- Lists are paged: each answer that has more results gives a cursor to pass as `after`.
+- When Shopify throttles, it waits and retries, then reports an error.
+- The dead-link check compares your store's own records; it opens no web page. It does not see links set in the theme editor, links to other websites, or whether a collection is hidden. A link that uses a domain other than your primary or `myshopify.com` one counts as another website. An address with a language prefix is not judged when only its handle is unknown, as handles can be translated. It names each part it could not read.
+- The two reports read at most 1000 orders in about 45 seconds, and say `PARTIAL` when there was more.
+- What the tools return, including customer names, emails and addresses, goes to the AI model you use.
 
-### Customer Management
-- `list_customers` - List all customers
-- `search_customers` - Search customers
-- `get_customer` - Get customer details
-- `create_customer` - Create new customer
+## Development
 
-### Analytics & Reporting
-- `get_analytics` - Get store analytics
-- `get_reports` - Access various reports
-
-### Other Features
-- `list_collections` - Manage collections
-- `create_discount` - Create discount codes
-- `list_locations` - View store locations
-
-## Requirements
-
-- Node.js >= 14.0.0
-- Shopify Admin API access token
-- Shopify store domain
-
-## API Access
-
-To use this server, you need:
-1. A Shopify store
-2. A private app or custom app with appropriate API permissions
-3. An Admin API access token
-
-## Getting Started
-
-### 1. Create a Shopify App
-
-1. Go to your Shopify admin panel
-2. Navigate to Settings → Apps and sales channels → Develop apps
-3. Create a new app or use an existing one
-4. Configure Admin API scopes (read/write for products, orders, customers, etc.)
-5. Install the app to your store
-6. Copy the Admin API access token
-
-### 2. Configure the Server
-
-Set your credentials using one of these methods:
-
-**Environment Variables (Recommended):**
 ```bash
-export SHOPIFY_ACCESS_TOKEN="your-access-token"
-export SHOPIFY_DOMAIN="your-store.myshopify.com"
+npm test              # made-up Shopify answers, no store needed
+npm run check:schema  # validates the queries against Shopify's published schema
 ```
-
-**Command Line Arguments:**
-```bash
-mcp-shopify --accessToken="your-token" --domain="your-store.myshopify.com"
-```
-
-## Security
-
-- **Never commit access tokens** to version control
-- Use environment variables for sensitive data
-- Store tokens securely (e.g., in password managers or secure vaults)
-- Ensure API tokens have only the necessary permissions
-- Regularly rotate access tokens
-- Monitor API usage through Shopify admin
-
-## Examples
-
-Once configured in Claude Desktop, you can ask Claude to:
-
-- "Show me my top 10 best-selling products"
-- "Update the price of product SKU123 to $29.99"
-- "List all pending orders from the last week"
-- "Create a new product collection for summer items"
-- "Check inventory levels for products running low"
-- "Generate a sales report for this month"
-- "Find all customers from New York"
-- "Apply a 20% discount code for the next week"
-
-## Troubleshooting
-
-### Common Issues
-
-1. **"SHOPIFY_ACCESS_TOKEN and SHOPIFY_DOMAIN are required"**
-   - Ensure environment variables are set correctly
-   - Check that your shell configuration loads the variables
-
-2. **"401 Unauthorized" errors**
-   - Verify your access token is correct
-   - Check that your app has the required API permissions
-   - Ensure the token hasn't expired
-
-3. **"Server not found" in Claude Desktop**
-   - Verify the package is installed globally: `npm list -g @akson/mcp-shopify`
-   - Check the configuration file path is correct
-   - Restart Claude Desktop after configuration changes
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
 
 ## License
 
 MIT
-
-## Support
-
-For issues and feature requests, please visit: https://github.com/antoineschaller/mcp-shopify/issues
-
-## Changelog
-
-### v1.0.0
-- Initial release with 22 comprehensive Shopify tools
-- Full ES module support
-- Command line and environment variable configuration
-- Claude Desktop integration

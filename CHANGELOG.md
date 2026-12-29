@@ -5,6 +5,32 @@ All notable changes to MCP Shopify will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - not yet published
+
+### Security
+- A record ID can no longer reach another API path (`../`); only numbers and Shopify IDs of the right kind are accepted.
+- The npm package contains only the server and its documents.
+- The token is sent to `*.myshopify.com` domains only, is removed from error messages, and a warning is printed when it is passed on the command line.
+
+### Changed (breaking)
+- Moved from REST Admin API 2023-10 (retired) to GraphQL Admin API 2026-10.
+- `list_discounts` and `get_discount` use discount IDs, not price rule IDs.
+- No longer shown: variant weight, item count in order lists, marketing consent, password protection, collection type and published state, inventory update date, discount target and customer selection.
+- `get_locations`, `get_shipping_zones` and `get_product_metafields` take paging arguments.
+
+### Added
+- Client credentials sign-in (`SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET`), needed by apps created since 2026.
+- Cursor paging on lists, waiting and retry on rate limits, request timeouts.
+- Several stores on one server (`SHOPIFY_STORES`): each tool takes a `store`, or `all` for one labelled answer per store.
+- `find_broken_links`: links in menus, pages, blog posts and descriptions that point to a missing, draft, archived or hidden page of the store.
+
+### Fixed
+- `get_sales_summary` always failed.
+- The server exited silently when installed in a path with a space.
+- Errors are now marked as errors.
+- The sales reports read every page (up to 1000 orders) instead of the first 250, and leave test orders out.
+- The README no longer lists write and analytics tools that never existed.
+
 ## [1.0.3] - 2024-08-04
 
 ### Fixed

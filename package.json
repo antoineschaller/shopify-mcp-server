@@ -1,6 +1,6 @@
 {
   "name": "@akson/mcp-shopify",
-  "version": "1.0.3",
+  "version": "2.0.0",
   "description": "A comprehensive Model Context Protocol (MCP) server for Shopify Admin API integration",
   "type": "module",
   "main": "index.js",
@@ -8,7 +8,8 @@
     "mcp-shopify": "./bin/shopify-mcp-server.js"
   },
   "scripts": {
-    "test": "node test.js"
+    "test": "node test.js && node --test test/server.test.js",
+    "check:schema": "node scripts/check-schema.mjs"
   },
   "keywords": [
     "mcp",
@@ -23,8 +24,7 @@
   "author": "Akson",
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
-    "node-fetch": "^3.3.2"
+    "@modelcontextprotocol/sdk": "^1.0.0"
   },
   "engines": {
     "node": ">=18.0.0"
@@ -36,5 +36,15 @@
   "bugs": {
     "url": "https://github.com/antoineschaller/shopify-mcp-server/issues"
   },
-  "homepage": "https://github.com/antoineschaller/shopify-mcp-server#readme"
+  "homepage": "https://github.com/antoineschaller/shopify-mcp-server#readme",
+  "devDependencies": {
+    "graphql": "^16.16.0"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "bin",
+    "TOOLS.md",
+    "CHANGELOG.md"
+  ]
 }
