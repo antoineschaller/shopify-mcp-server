@@ -525,6 +525,26 @@ test('a list that fails halfway keeps what was already read', async () => {
 	assert.match(r.text, /only the first 1 URL redirects were read/);
 });
 
+test('a slow store is not read past the time budget, and the answer says what was left out', async (t) => {
+	let clock = Date.parse('2026-12-29T00:00:00Z');
+	t.mock.method(Date, 'now', () => clock);
+	const { fetch, calls } = fakeStore({
+		...deadLinkStore(),
+		LinkRedirects: () => {
+			clock += 60000;
+			return { data: { urlRedirects: page([]) } };
+		},
+	});
+	const { call } = await connect(fetch);
+	const r = await call('find_broken_links');
+	assert.equal(r.isError, false, r.text);
+	assert.deepEqual(
+		calls.map((c) => c.operation),
+		['LinkShop', 'LinkRedirects']
+	);
+	assert.match(r.text, /menus not read \(out of time\); pages not read/);
+});
+
 test('calls made side by side ask for one token', async () => {
 	let issued = 0;
 	const answer = ({ url }) => {
