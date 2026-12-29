@@ -1,253 +1,174 @@
-# MCP Shopify - Complete Tools Reference
+# MCP Shopify: tools reference
 
-This document provides detailed information about the tools available in MCP Shopify. Please note that this reference includes both currently implemented tools and planned enhancements. Read-only operations are fully functional, while write/update operations are in development.
+Every tool only reads. IDs are the numbers shown by the list tools; a Shopify `gid://` ID of the right kind also works. Lists answer with a cursor when there is more: pass it as `after`.
 
-## Product Management Tools
+### `list_products`
 
-### 1. list_products
-List all products in your store with optional filters.
+List products from your Shopify store.
 
-**Parameters:**
-- `limit` (optional): Number of products to return (default: 10, max: 250)
-- `fields` (optional): Comma-separated list of fields to include
-- `product_type` (optional): Filter by product type
-- `vendor` (optional): Filter by vendor
-- `status` (optional): Filter by status (active, archived, draft)
+- `limit` (optional): Number of results per page (default: 10, max: 200).
+- `after` (optional): Cursor from the previous page, to read the next one.
+- `product_type` (optional): Filter by product type.
+- `vendor` (optional): Filter by vendor.
+- `status` (optional): Filter by status (active, archived, draft). One of: active, archived, draft.
+- `collection_id` (optional): Filter by collection ID.
 
-**Example Response:**
-```json
-{
-  "products": [
-    {
-      "id": 123456789,
-      "title": "T-Shirt",
-      "handle": "t-shirt",
-      "status": "active",
-      "variants": [...],
-      "images": [...]
-    }
-  ]
-}
-```
+### `get_product`
 
-### 2. get_product
 Get detailed information about a specific product.
 
-**Parameters:**
-- `product_id` (required): The ID of the product
+- `product_id` (required): The product ID.
 
-### 3. search_products
-Search for products by title.
+### `search_products`
 
-**Parameters:**
-- `query` (required): Search query
-- `limit` (optional): Number of results (default: 10)
+Search products by title, SKU or other text.
 
-### 4. create_product
-Create a new product in your store.
+- `query` (required): Search text.
+- `limit` (optional): Number of results per page (default: 10, max: 200).
+- `after` (optional): Cursor from the previous page, to read the next one.
 
-**Parameters:**
-- `title` (required): Product title
-- `body_html` (optional): Product description
-- `vendor` (optional): Product vendor
-- `product_type` (optional): Product type
-- `tags` (optional): Comma-separated tags
-- `price` (optional): Default price
-- `sku` (optional): Default SKU
-- `inventory_quantity` (optional): Initial inventory
+### `get_product_variants`
 
-### 5. update_product
-Update an existing product.
+Get the variants of a specific product (first 100).
 
-**Parameters:**
-- `product_id` (required): Product ID to update
-- `title` (optional): New title
-- `body_html` (optional): New description
-- `vendor` (optional): New vendor
-- `product_type` (optional): New product type
-- `tags` (optional): New tags
-- `status` (optional): New status
+- `product_id` (required): The product ID.
 
-### 6. delete_product
-Delete a product from your store.
+### `get_inventory_levels`
 
-**Parameters:**
-- `product_id` (required): Product ID to delete
+Get available inventory, for one location or across locations.
 
-### 7. update_inventory
-Update inventory levels for a specific variant.
+- `location_id` (optional): Location ID (optional).
+- `limit` (optional): Number of results per page (default: 10, max: 40).
+- `after` (optional): Cursor from the previous page, to read the next one.
 
-**Parameters:**
-- `inventory_item_id` (required): Inventory item ID
-- `location_id` (required): Location ID
-- `available` (required): New available quantity
+### `list_orders`
 
-## Order Management Tools
+List orders, newest first. Open orders unless status says otherwise. Shopify shows the last 60 days unless the app has read_all_orders.
 
-### 8. list_orders
-List all orders with optional filters.
+- `limit` (optional): Number of results per page (default: 10, max: 100).
+- `after` (optional): Cursor from the previous page, to read the next one.
+- `status` (optional): Filter by status (default: open). One of: open, closed, cancelled, any.
+- `financial_status` (optional): Filter by payment status. One of: authorized, pending, paid, partially_paid, refunded, voided, partially_refunded, unpaid.
+- `fulfillment_status` (optional): Filter by fulfillment status. One of: shipped, partial, unshipped, unfulfilled, fulfilled.
+- `created_at_min` (optional): Orders created after this date (ISO 8601).
+- `created_at_max` (optional): Orders created before this date (ISO 8601).
 
-**Parameters:**
-- `status` (optional): Order status (open, closed, cancelled, any)
-- `financial_status` (optional): Payment status
-- `fulfillment_status` (optional): Fulfillment status
-- `created_at_min` (optional): Minimum creation date
-- `created_at_max` (optional): Maximum creation date
-- `limit` (optional): Number of orders (default: 10)
+### `get_order`
 
-### 9. get_order
 Get detailed information about a specific order.
 
-**Parameters:**
-- `order_id` (required): Order ID
+- `order_id` (required): The order ID.
 
-### 10. update_order
-Update order information.
+### `get_order_transactions`
 
-**Parameters:**
-- `order_id` (required): Order ID
-- `note` (optional): Order note
-- `tags` (optional): Order tags
-- `email` (optional): Customer email
-- `phone` (optional): Customer phone
+Get transactions for a specific order.
 
-### 11. fulfill_order
-Create a fulfillment for an order.
+- `order_id` (required): The order ID.
 
-**Parameters:**
-- `order_id` (required): Order ID
-- `tracking_number` (optional): Tracking number
-- `tracking_company` (optional): Shipping company
-- `notify_customer` (optional): Send notification (default: true)
-- `line_items` (optional): Specific items to fulfill
+### `list_customers`
 
-### 12. cancel_order
-Cancel an order.
+List customers from your Shopify store.
 
-**Parameters:**
-- `order_id` (required): Order ID
-- `reason` (optional): Cancellation reason
-- `email` (optional): Send email notification
-- `restock` (optional): Restock items (default: true)
+- `limit` (optional): Number of results per page (default: 10, max: 200).
+- `after` (optional): Cursor from the previous page, to read the next one.
+- `created_at_min` (optional): Customers created after this date (ISO 8601).
+- `created_at_max` (optional): Customers created before this date (ISO 8601).
 
-### 13. create_order_note
-Add a note to an order.
+### `get_customer`
 
-**Parameters:**
-- `order_id` (required): Order ID
-- `note` (required): Note content
+Get detailed information about a specific customer.
 
-## Customer Management Tools
+- `customer_id` (required): The customer ID.
 
-### 14. list_customers
-List all customers.
+### `search_customers`
 
-**Parameters:**
-- `limit` (optional): Number of customers (default: 10)
-- `created_at_min` (optional): Minimum creation date
-- `created_at_max` (optional): Maximum creation date
+Search customers by name, email, or phone.
 
-### 15. search_customers
-Search for customers.
+- `query` (required): Search text.
+- `limit` (optional): Number of results per page (default: 10, max: 200).
+- `after` (optional): Cursor from the previous page, to read the next one.
 
-**Parameters:**
-- `query` (required): Search query (name, email, etc.)
-- `limit` (optional): Number of results
+### `get_customer_orders`
 
-### 16. get_customer
-Get detailed customer information.
+Get the orders of a specific customer, newest first.
 
-**Parameters:**
-- `customer_id` (required): Customer ID
+- `customer_id` (required): The customer ID.
+- `limit` (optional): Number of results per page (default: 10, max: 100).
+- `after` (optional): Cursor from the previous page, to read the next one.
 
-### 17. create_customer
-Create a new customer.
+### `get_shop_info`
 
-**Parameters:**
-- `email` (required): Customer email
-- `first_name` (optional): First name
-- `last_name` (optional): Last name
-- `phone` (optional): Phone number
-- `accepts_marketing` (optional): Marketing consent
-- `tags` (optional): Customer tags
+Get general information about the shop.
 
-## Analytics & Reporting Tools
+No arguments.
 
-### 18. get_analytics
-Get store analytics and metrics.
+### `get_sales_summary`
 
-**Parameters:**
-- `metric` (required): Metric type (sales, orders, customers, conversion_rate)
-- `date_from` (optional): Start date
-- `date_to` (optional): End date
+Get sales summary and statistics (paid orders).
 
-### 19. get_reports
-Access various store reports.
+- `date_from` (optional): Start date (ISO 8601).
+- `date_to` (optional): End date (ISO 8601).
 
-**Parameters:**
-- `report_type` (required): Type of report
-- `date_range` (optional): Date range for report
+### `get_best_sellers`
 
-## Additional Tools
+Analyze best-selling products.
 
-### 20. list_collections
-List product collections.
+- `limit` (optional): Number of top products (default: 10, max: 100).
+- `days` (optional): Number of days to analyze (default: 30).
 
-**Parameters:**
-- `limit` (optional): Number of collections
-- `collection_type` (optional): Type (smart or custom)
+### `get_locations`
 
-### 21. create_discount
-Create a discount code.
+Get shop locations.
 
-**Parameters:**
-- `code` (required): Discount code
-- `discount_type` (required): Type (percentage or fixed_amount)
-- `value` (required): Discount value
-- `starts_at` (optional): Start date
-- `ends_at` (optional): End date
-- `usage_limit` (optional): Total usage limit
+- `limit` (optional): Number of results per page (default: 50, max: 100).
+- `after` (optional): Cursor from the previous page, to read the next one.
 
-### 22. list_locations
-List store locations.
+### `list_collections`
 
-**Parameters:**
-- None
+List collections (smart and custom).
 
-## Error Handling
+- `limit` (optional): Number of results per page (default: 10, max: 250).
+- `after` (optional): Cursor from the previous page, to read the next one.
+- `collection_type` (optional): Type of collection. One of: smart, custom.
 
-All tools return structured error responses:
+### `get_collection_products`
 
-```json
-{
-  "error": {
-    "message": "Error description",
-    "code": "ERROR_CODE",
-    "details": {}
-  }
-}
-```
+Get the products in a specific collection.
 
-Common error codes:
-- `UNAUTHORIZED`: Invalid or missing access token
-- `NOT_FOUND`: Resource not found
-- `BAD_REQUEST`: Invalid parameters
-- `RATE_LIMITED`: API rate limit exceeded
+- `collection_id` (required): The collection ID.
+- `limit` (optional): Number of results per page (default: 10, max: 200).
+- `after` (optional): Cursor from the previous page, to read the next one.
 
-## Rate Limiting
+### `list_discounts`
 
-Shopify API has rate limits. The server automatically handles rate limiting with retries. Current limits:
-- REST Admin API: 2 requests per second
-- Shopify Plus: 4 requests per second
+List discounts, both codes and automatic ones.
 
-## Best Practices
+- `limit` (optional): Number of results per page (default: 10, max: 100).
+- `after` (optional): Cursor from the previous page, to read the next one.
 
-1. **Batch Operations**: When possible, use filters to get multiple items in one request
-2. **Field Selection**: Use the `fields` parameter to only get needed data
-3. **Pagination**: Use `limit` and pagination for large datasets
-4. **Caching**: Consider caching frequently accessed data
-5. **Error Handling**: Always handle potential errors in your workflows
+### `get_discount`
 
-## API Versions
+Get details about a specific discount.
 
-This server uses Shopify Admin API version 2023-10. To check for updates or migrate to newer versions, refer to Shopify's API versioning guide.
+- `discount_id` (required): The discount ID from list_discounts.
+
+### `get_product_metafields`
+
+Get metafields for a product.
+
+- `product_id` (required): The product ID.
+- `limit` (optional): Number of results per page (default: 50, max: 250).
+- `after` (optional): Cursor from the previous page, to read the next one.
+
+### `list_fulfillment_services`
+
+List all fulfillment services.
+
+No arguments.
+
+### `get_shipping_zones`
+
+Get shipping zones and rates, by delivery profile.
+
+- `limit` (optional): Number of results per page (default: 2, max: 2).
+- `after` (optional): Cursor from the previous page, to read the next one.
