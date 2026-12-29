@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
-import { readFileSync, realpathSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -62,9 +63,15 @@ export async function main() {
 	await server.run();
 }
 
-// realpath and pathToFileURL: a path with a space or a symlink must still start the server.
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-	main();
+// Resolved as Node resolves it, so "node .", "node index", a symlink or a path with a space all start.
+function runDirectly() {
+	try {
+		return createRequire(import.meta.url).resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+	} catch {
+		return false;
+	}
 }
+
+if (runDirectly()) main();
 
 export default ShopifyMCPServer;

@@ -229,7 +229,7 @@ test('the server starts from a folder whose name has a space, and through the bi
 		mkdirSync(join(dir, 'links'));
 		symlinkSync(join(dir, 'bin', 'shopify-mcp-server.js'), join(dir, 'links', 'mcp-shopify'));
 		const env = { PATH: process.env.PATH, SHOPIFY_ACCESS_TOKEN: 'x', SHOPIFY_DOMAIN: 'y.myshopify.com' };
-		for (const entry of ['index.js', 'links/mcp-shopify']) {
+		for (const entry of ['index.js', 'links/mcp-shopify', 'index', '.']) {
 			const out = spawnSync(process.execPath, [join(dir, entry)], { env, input: '', encoding: 'utf8', timeout: 20000 });
 			assert.match(out.stderr, /running on stdio/, entry);
 		}
@@ -272,4 +272,44 @@ test('order filters become a Shopify search, and "unpaid" covers every state sti
 	);
 	const bad = await call('list_orders', { created_at_min: '2026-12-01" OR status:any' });
 	assert.equal(bad.isError, true);
+});
+
+test('a token with a line break is refused, and a network error never shows the token', async () => {
+	assert.throws(
+		() => readConfig({ SHOPIFY_ACCESS_TOKEN: 'shpat_ab\ncd', SHOPIFY_DOMAIN: 'a.myshopify.com' }, []),
+		(e) => /SHOPIFY_ACCESS_TOKEN/.test(e.message) && !e.message.includes('shpat_ab')
+	);
+	const { call } = await connect(async () => {
+		throw new TypeError('"shpat_fake" is an invalid header value.');
+	});
+	const r = await call('get_shop_info');
+	assert.equal(r.isError, true);
+	assert.ok(!r.text.includes('shpat_fake'), r.text);
+});
+
+test('a date_to without a time includes that whole day', async () => {
+	const { fetch, calls } = fakeFetch(reply({ data: { orders: page([]) } }));
+	const { call } = await connect(fetch);
+	await call('get_sales_summary', { date_from: '2026-12-01', date_to: '2026-12-31' });
+	assert.equal(calls[0].body.variables.query, 'created_at:>="2026-12-01" AND created_at:<"2027-01-01"');
+});
+
+test('a search matches each word, keeps field and prefix searches, and cannot inject operators', async () => {
+	const { fetch, calls } = fakeFetch(reply({ data: { customers: page([]) } }));
+	const { call } = await connect(fetch);
+	await call('search_customers', { query: 'Norman  bob* email:bob@example.com a") OR x' });
+	assert.equal(calls[0].body.variables.query, '"Norman" bob* email:"bob@example.com" "a\\")" "OR" "x"');
+});
+
+test('a numeric id and a fulfillment service id with a suffix are both read', async () => {
+	const service = { id: 'gid://shopify/FulfillmentService/18?id=true', serviceName: 'S', handle: 's' };
+	const { fetch, calls } = fakeFetch(
+		reply({ data: { product: { id: 'gid://shopify/Product/123', title: 'T', variants: page([]) } } }),
+		reply({ data: { shop: { fulfillmentServices: [service] } } })
+	);
+	const { call } = await connect(fetch);
+	const r = await call('get_product', { product_id: 123 });
+	assert.equal(r.isError, false, r.text);
+	assert.equal(calls[0].body.variables.id, 'gid://shopify/Product/123');
+	assert.match((await call('list_fulfillment_services')).text, /\(ID: 18\)/);
 });

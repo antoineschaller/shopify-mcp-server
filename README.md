@@ -38,7 +38,7 @@ If you have an app created in the store admin before 2026, you can set `SHOPIFY_
 
 `--accessToken=` and `--domain=` also work, but a token on the command line can be read by other programs on your computer.
 
-**Scopes:** `read_products`, `read_inventory`, `read_locations`, `read_orders`, `read_customers`, `read_discounts`, `read_shipping`, and for fulfillment services `read_fulfillments`. Grant only what you use. Shopify shows orders of the last 60 days unless the app also has `read_all_orders`. Customer fields need [protected customer data access](https://shopify.dev/docs/apps/launch/protected-customer-data).
+**Scopes:** `read_products`, `read_inventory`, `read_locations`, `read_orders`, `read_customers`, `read_discounts`, `read_shipping`, and for fulfillment services `read_fulfillments`. Grant only what you use, with these exceptions: order lists also read the customer's name (`read_customers`), and the two reports also read product IDs (`read_products`). Shopify shows orders of the last 60 days unless the app also has `read_all_orders`. Customer fields need [protected customer data access](https://shopify.dev/docs/apps/launch/protected-customer-data).
 
 ### Claude Desktop
 
@@ -91,7 +91,7 @@ All 23 tools only read. See [TOOLS.md](TOOLS.md) for their arguments.
 - Uses the GraphQL Admin API, version 2026-10, and warns if Shopify answers with another version.
 - Lists are paged: each answer that has more results gives a cursor to pass as `after`.
 - When Shopify throttles, it waits and retries, then reports an error.
-- The two reports read at most 1000 orders and say `PARTIAL` when there were more.
+- The two reports read at most 1000 orders in about 45 seconds, and say `PARTIAL` when there was more.
 - What the tools return, including customer names, emails and addresses, goes to the AI model you use.
 
 ## Development

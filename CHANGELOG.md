@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed (breaking)
 - Moved from REST Admin API 2023-10 (retired) to GraphQL Admin API 2026-10.
 - `list_discounts` and `get_discount` use discount IDs, not price rule IDs.
+- No longer shown: variant weight, item count in order lists, marketing consent, password protection, collection type and published state, inventory update date, discount target and customer selection.
 - `get_locations`, `get_shipping_zones` and `get_product_metafields` take paging arguments.
 
 ### Added
